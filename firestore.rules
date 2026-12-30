@@ -1,0 +1,498 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - userSettings/{userId}: ownerId (string == userId, immutable), displayName (optional string <= 80), theme ('light'|'dark'|'system'), unitSystem ('metric'|'imperial'), showBloodSugar (bool), stepGoal (int 1000..100000), calorieGoal (optional int 500..10000), proteinGoalG (optional int 10..500), carbsGoalG (optional int 0..1000), fatGoalG (optional int 0..300), waterGoalMl (optional int 500..10000), sleepGoalMin (optional int 180..840), heightCm (optional number 80..250), updatedAt (ISO-8601 string)
+// - medItems/{docId}: ownerId (string, immutable), name (string 1..100), category ('tablet'|'supplement'), dosage (string 1..60), slots (unique list 1..3), timing ('before_food'|'after_food'|'with_food'|'anytime'), active (bool), stockCount (optional int 0..5000), refillThreshold (optional int 1..365), createdAt (ISO-8601 string, immutable)
+// - medLogs/{docId}: ownerId (string, immutable), medItemId (string 1..128, immutable, verified owner ref on create), medName (string 1..100), category ('tablet'|'supplement'), dateKey (YYYY-MM-DD, immutable), slot ('morning'|'afternoon'|'night', immutable), status ('taken'|'skipped'), loggedAt (ISO-8601 string)
+// - bpLogs/{docId}: ownerId (string, immutable), systolic (int 50..260, > diastolic), diastolic (int 30..180), pulse (int 30..220), tags (optional unique list <= 8 of string 1..30), notes (optional string 1..200), recordedAt (ISO-8601 string)
+// - sugarLogs/{docId}: ownerId (string, immutable), valueMgDl (number 20..800), context ('fasting'|'post_meal'|'random'), recordedAt (ISO-8601 string)
+// - workoutTemplates/{docId}: ownerId (string, immutable), name (string 1..80), exercises (list 1..20 of {name: string 1..80, defaultSets: number 1..20, defaultReps: number 1..200}), createdAt (ISO-8601 string, immutable)
+// - workoutLogs/{docId}: ownerId (string, immutable), name (string 1..80), templateId (optional string 1..128, verified owner ref on create/change), durationMin (int 1..300), exercises (list 1..20 of {name: string 1..80, sets: list 1..15}), totalVolumeKg (number 0..500000), recordedAt (ISO-8601 string)
+// - activityLogs/{docId}: ownerId (string, immutable), dateKey (YYYY-MM-DD), steps (int 0..200000), cardioType (optional string 1..50), cardioMinutes (int 0..600), distanceKm (optional number 0..500), recordedAt (ISO-8601 string)
+// - foodLogs/{docId}: ownerId (string, immutable), dateKey (YYYY-MM-DD), mealSlot ('breakfast'|'lunch'|'dinner'|'snack'), name (string 1..100), portion (optional string 1..60), calories (int 0..10000), proteinG (number 0..500), carbsG (number 0..1000), fatG (number 0..500), recordedAt (ISO-8601 string)
+// - savedMeals/{docId}: ownerId (string, immutable), name (string 1..100), defaultSlot ('breakfast'|'lunch'|'dinner'|'snack'), portion (optional string 1..60), calories (int 0..10000), proteinG (number 0..500), carbsG (number 0..1000), fatG (number 0..500), createdAt (ISO-8601 string, immutable)
+// - waterLogs/{docId}: ownerId (string, immutable), dateKey (YYYY-MM-DD), amountMl (int 10..5000), recordedAt (ISO-8601 string)
+// - sleepLogs/{docId}: ownerId (string, immutable), dateKey (YYYY-MM-DD), durationMin (int 15..1440), quality (int 1..5), bedTime (optional HH:MM 00..23:00..59), wakeTime (optional HH:MM 00..23:00..59), notes (optional string 1..300), recordedAt (ISO-8601 string)
+// - weightLogs/{docId}: ownerId (string, immutable), weightKg (number 20..400), waistCm (optional number 30..250), bodyFatPct (optional number 2..75), recordedAt (ISO-8601 string)
+// - moodLogs/{docId}: ownerId (string, immutable), dateKey (YYYY-MM-DD), mood (int 1..5), energy (int 1..5), symptoms (unique list <= 15 of string 1..40), notes (optional string 1..300), recordedAt (ISO-8601 string)
+//
+// Access Matrix:
+// All collections are strictly private per-user data:
+// - get, list, delete: authenticated, email-verified user only (ownerId == request.auth.uid; userSettings also matches userId == request.auth.uid and disallows list)
+// - create: authenticated, email-verified user only (request.resource.data.ownerId == request.auth.uid) + schema validation + parent FK ownership check where applicable
+// - update: authenticated, email-verified user only + immutable ownerId/createdAt/keys unchanged + schema validation
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null
+        && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    function isCreatingOwnDoc() {
+      return isAuthenticated() && request.resource.data.ownerId == request.auth.uid;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isIsoString(val) {
+      return val is string
+        && val.size() >= 20
+        && val.size() <= 40
+        && val.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]([.][0-9]{1,6})?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])$');
+    }
+
+    function isDateKey(val) {
+      return val is string
+        && val.size() == 10
+        && val.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    function isTimeHHMM(val) {
+      return val is string
+        && val.size() == 5
+        && val.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidWaterTimeAt(list, i) {
+      return list.size() <= i || isTimeHHMM(list[i]);
+    }
+
+    function isValidWaterTimes(list) {
+      return list is list && list.size() >= 1 && list.size() <= 8
+        && list.toSet().size() == list.size()
+        && isValidWaterTimeAt(list, 0) && isValidWaterTimeAt(list, 1)
+        && isValidWaterTimeAt(list, 2) && isValidWaterTimeAt(list, 3)
+        && isValidWaterTimeAt(list, 4) && isValidWaterTimeAt(list, 5)
+        && isValidWaterTimeAt(list, 6) && isValidWaterTimeAt(list, 7);
+    }
+
+    function isValidBpTagAt(list, i) {
+      return list.size() <= i || isNonEmptyString(list[i], 30);
+    }
+
+    function isValidBpTags(list) {
+      return list is list && list.size() <= 8 && list.toSet().size() == list.size()
+        && isValidBpTagAt(list, 0) && isValidBpTagAt(list, 1)
+        && isValidBpTagAt(list, 2) && isValidBpTagAt(list, 3)
+        && isValidBpTagAt(list, 4) && isValidBpTagAt(list, 5)
+        && isValidBpTagAt(list, 6) && isValidBpTagAt(list, 7);
+    }
+
+    function isValidSymptomAt(list, i) {
+      return list.size() <= i || isNonEmptyString(list[i], 40);
+    }
+
+    function isValidSymptoms(list) {
+      return list is list && list.size() <= 15 && list.toSet().size() == list.size()
+        && isValidSymptomAt(list, 0) && isValidSymptomAt(list, 1) && isValidSymptomAt(list, 2)
+        && isValidSymptomAt(list, 3) && isValidSymptomAt(list, 4) && isValidSymptomAt(list, 5)
+        && isValidSymptomAt(list, 6) && isValidSymptomAt(list, 7) && isValidSymptomAt(list, 8)
+        && isValidSymptomAt(list, 9) && isValidSymptomAt(list, 10) && isValidSymptomAt(list, 11)
+        && isValidSymptomAt(list, 12) && isValidSymptomAt(list, 13) && isValidSymptomAt(list, 14);
+    }
+
+    function isValidTemplateExercise(ex) {
+      return ex is map
+        && ex.keys().hasAll(['name', 'defaultSets', 'defaultReps'])
+        && ex.keys().hasOnly(['name', 'defaultSets', 'defaultReps'])
+        && isNonEmptyString(ex.name, 80)
+        && ex.defaultSets is int && ex.defaultSets >= 1 && ex.defaultSets <= 20
+        && ex.defaultReps is int && ex.defaultReps >= 1 && ex.defaultReps <= 200;
+    }
+
+    function isValidTplExAt(list, i) {
+      return list.size() <= i || isValidTemplateExercise(list[i]);
+    }
+
+    function isValidTemplateExercises(list) {
+      return list is list && list.size() >= 1 && list.size() <= 20
+        && isValidTplExAt(list, 0) && isValidTplExAt(list, 1) && isValidTplExAt(list, 2) && isValidTplExAt(list, 3)
+        && isValidTplExAt(list, 4) && isValidTplExAt(list, 5) && isValidTplExAt(list, 6) && isValidTplExAt(list, 7)
+        && isValidTplExAt(list, 8) && isValidTplExAt(list, 9) && isValidTplExAt(list, 10) && isValidTplExAt(list, 11)
+        && isValidTplExAt(list, 12) && isValidTplExAt(list, 13) && isValidTplExAt(list, 14) && isValidTplExAt(list, 15)
+        && isValidTplExAt(list, 16) && isValidTplExAt(list, 17) && isValidTplExAt(list, 18) && isValidTplExAt(list, 19);
+    }
+
+    function isValidWorkoutSet(s) {
+      return s is map
+        && s.keys().hasAll(['weightKg', 'reps'])
+        && s.keys().hasOnly(['weightKg', 'reps', 'isPr'])
+        && s.weightKg is number && s.weightKg >= 0 && s.weightKg <= 1000
+        && s.reps is int && s.reps >= 0 && s.reps <= 500
+        && (!('isPr' in s) || s.isPr is bool);
+    }
+
+    function isValidWorkoutExercise(ex) {
+      return ex is map
+        && ex.keys().hasAll(['name', 'sets'])
+        && ex.keys().hasOnly(['name', 'sets'])
+        && isNonEmptyString(ex.name, 80)
+        && ex.sets is list && ex.sets.size() >= 1 && ex.sets.size() <= 15
+        && isValidWorkoutSet(ex.sets[0]);
+    }
+
+    function isValidWkExAt(list, i) {
+      return list.size() <= i || isValidWorkoutExercise(list[i]);
+    }
+
+    function isValidWorkoutExercises(list) {
+      return list is list && list.size() >= 1 && list.size() <= 20
+        && isValidWkExAt(list, 0) && isValidWkExAt(list, 1) && isValidWkExAt(list, 2) && isValidWkExAt(list, 3)
+        && isValidWkExAt(list, 4) && isValidWkExAt(list, 5) && isValidWkExAt(list, 6) && isValidWkExAt(list, 7)
+        && isValidWkExAt(list, 8) && isValidWkExAt(list, 9) && isValidWkExAt(list, 10) && isValidWkExAt(list, 11)
+        && isValidWkExAt(list, 12) && isValidWkExAt(list, 13) && isValidWkExAt(list, 14) && isValidWkExAt(list, 15)
+        && isValidWkExAt(list, 16) && isValidWkExAt(list, 17) && isValidWkExAt(list, 18) && isValidWkExAt(list, 19);
+    }
+
+    function ownsMedItem(medItemId) {
+      return exists(/databases/$(database)/documents/medItems/$(medItemId))
+        && get(/databases/$(database)/documents/medItems/$(medItemId)).data.ownerId == request.auth.uid;
+    }
+
+    function hasValidOptionalTemplateRef() {
+      return !('templateId' in request.resource.data)
+        || (exists(/databases/$(database)/documents/workoutTemplates/$(request.resource.data.templateId))
+          && get(/databases/$(database)/documents/workoutTemplates/$(request.resource.data.templateId)).data.ownerId == request.auth.uid);
+    }
+
+    function isValidUserSettings(data, userId) {
+      return data.keys().hasAll(['ownerId', 'theme', 'unitSystem', 'showBloodSugar', 'stepGoal', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'displayName', 'theme', 'unitSystem', 'showBloodSugar', 'stepGoal', 'calorieGoal', 'proteinGoalG', 'carbsGoalG', 'fatGoalG', 'waterGoalMl', 'sleepGoalMin', 'heightCm', 'remindersEnabled', 'morningMedTime', 'afternoonMedTime', 'nightMedTime', 'bpReminderTime', 'waterReminderTimes', 'updatedAt'])
+        && data.ownerId == userId
+        && (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80))
+        && data.theme in ['light', 'dark', 'system']
+        && data.unitSystem in ['metric', 'imperial']
+        && data.showBloodSugar is bool
+        && data.stepGoal is int && data.stepGoal >= 1000 && data.stepGoal <= 100000
+        && (!('calorieGoal' in data) || (data.calorieGoal is int && data.calorieGoal >= 500 && data.calorieGoal <= 10000))
+        && (!('proteinGoalG' in data) || (data.proteinGoalG is int && data.proteinGoalG >= 10 && data.proteinGoalG <= 500))
+        && (!('carbsGoalG' in data) || (data.carbsGoalG is int && data.carbsGoalG >= 0 && data.carbsGoalG <= 1000))
+        && (!('fatGoalG' in data) || (data.fatGoalG is int && data.fatGoalG >= 0 && data.fatGoalG <= 300))
+        && (!('waterGoalMl' in data) || (data.waterGoalMl is int && data.waterGoalMl >= 500 && data.waterGoalMl <= 10000))
+        && (!('sleepGoalMin' in data) || (data.sleepGoalMin is int && data.sleepGoalMin >= 180 && data.sleepGoalMin <= 840))
+        && (!('heightCm' in data) || (data.heightCm is number && data.heightCm >= 80 && data.heightCm <= 250))
+        && (!('remindersEnabled' in data) || data.remindersEnabled is bool)
+        && (!('morningMedTime' in data) || isTimeHHMM(data.morningMedTime))
+        && (!('afternoonMedTime' in data) || isTimeHHMM(data.afternoonMedTime))
+        && (!('nightMedTime' in data) || isTimeHHMM(data.nightMedTime))
+        && (!('bpReminderTime' in data) || isTimeHHMM(data.bpReminderTime))
+        && (!('waterReminderTimes' in data) || isValidWaterTimes(data.waterReminderTimes))
+        && isIsoString(data.updatedAt);
+    }
+
+    function isValidMedItem(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'category', 'dosage', 'slots', 'timing', 'active', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'category', 'dosage', 'slots', 'timing', 'active', 'stockCount', 'refillThreshold', 'createdAt'])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.name, 100)
+        && data.category in ['tablet', 'supplement']
+        && isNonEmptyString(data.dosage, 60)
+        && data.slots is list && data.slots.size() >= 1 && data.slots.size() <= 3
+        && data.slots.hasOnly(['morning', 'afternoon', 'night'])
+        && data.slots.toSet().size() == data.slots.size()
+        && data.timing in ['before_food', 'after_food', 'with_food', 'anytime']
+        && data.active is bool
+        && (!('stockCount' in data) || (data.stockCount is int && data.stockCount >= 0 && data.stockCount <= 5000))
+        && (!('refillThreshold' in data) || (data.refillThreshold is int && data.refillThreshold >= 1 && data.refillThreshold <= 365))
+        && isIsoString(data.createdAt);
+    }
+
+    function isValidMedLog(data) {
+      return data.keys().hasAll(['ownerId', 'medItemId', 'medName', 'category', 'dateKey', 'slot', 'status', 'loggedAt'])
+        && data.keys().hasOnly(['ownerId', 'medItemId', 'medName', 'category', 'dateKey', 'slot', 'status', 'loggedAt'])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.medItemId, 128)
+        && isNonEmptyString(data.medName, 100)
+        && data.category in ['tablet', 'supplement']
+        && isDateKey(data.dateKey)
+        && data.slot in ['morning', 'afternoon', 'night']
+        && data.status in ['taken', 'skipped']
+        && isIsoString(data.loggedAt);
+    }
+
+    function isValidBpLog(data) {
+      return data.keys().hasAll(['ownerId', 'systolic', 'diastolic', 'pulse', 'recordedAt'])
+        && data.keys().hasOnly(['ownerId', 'systolic', 'diastolic', 'pulse', 'tags', 'notes', 'recordedAt'])
+        && isNonEmptyString(data.ownerId, 128)
+        && data.systolic is int && data.systolic >= 50 && data.systolic <= 260
+        && data.diastolic is int && data.diastolic >= 30 && data.diastolic <= 180
+        && data.systolic > data.diastolic
+        && data.pulse is int && data.pulse >= 30 && data.pulse <= 220
+        && (!('tags' in data) || isValidBpTags(data.tags))
+        && (!('notes' in data) || isNonEmptyString(data.notes, 200))
+        && isIsoString(data.recordedAt);
+    }
+
+    function isValidSugarLog(data) {
+      return data.keys().hasAll(['ownerId', 'valueMgDl', 'context', 'recordedAt'])
+        && data.keys().hasOnly(['ownerId', 'valueMgDl', 'context', 'recordedAt'])
+        && isNonEmptyString(data.ownerId, 128)
+        && data.valueMgDl is number && data.valueMgDl >= 20 && data.valueMgDl <= 800
+        && data.context in ['fasting', 'post_meal', 'random']
+        && isIsoString(data.recordedAt);
+    }
+
+    function isValidWorkoutTemplate(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'exercises', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'exercises', 'createdAt'])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.name, 80)
+        && isValidTemplateExercises(data.exercises)
+        && isIsoString(data.createdAt);
+    }
+
+    function isValidWorkoutLog(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'durationMin', 'exercises', 'totalVolumeKg', 'recordedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'templateId', 'durationMin', 'exercises', 'totalVolumeKg', 'recordedAt'])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.name, 80)
+        && (!('templateId' in data) || isNonEmptyString(data.templateId, 128))
+        && data.durationMin is int && data.durationMin >= 1 && data.durationMin <= 300
+        && isValidWorkoutExercises(data.exercises)
+        && data.totalVolumeKg is number && data.totalVolumeKg >= 0 && data.totalVolumeKg <= 500000
+        && isIsoString(data.recordedAt);
+    }
+
+    function isValidActivityLog(data) {
+      return data.keys().hasAll(['ownerId', 'dateKey', 'steps', 'cardioMinutes', 'recordedAt'])
+        && data.keys().hasOnly(['ownerId', 'dateKey', 'steps', 'cardioType', 'cardioMinutes', 'distanceKm', 'recordedAt'])
+        && isNonEmptyString(data.ownerId, 128)
+        && isDateKey(data.dateKey)
+        && data.steps is int && data.steps >= 0 && data.steps <= 200000
+        && (!('cardioType' in data) || isNonEmptyString(data.cardioType, 50))
+        && data.cardioMinutes is int && data.cardioMinutes >= 0 && data.cardioMinutes <= 600
+        && (!('distanceKm' in data) || (data.distanceKm is number && data.distanceKm >= 0 && data.distanceKm <= 500))
+        && isIsoString(data.recordedAt);
+    }
+
+    function isValidNutrientsMap(m) {
+      return m is map
+        && m.keys().hasOnly([
+          'calories', 'proteinG', 'carbsG', 'fatG', 'fibreG', 'sugarG', 'satFatG',
+          'sodiumMg', 'calciumMg', 'ironMg', 'potassiumMg', 'magnesiumMg', 'zincMg',
+          'vitAUg', 'vitB1Mg', 'vitB2Mg', 'vitB3Mg', 'vitB5Mg', 'vitB6Mg', 'vitB7Ug',
+          'vitB9Ug', 'vitB12Ug', 'vitCMg', 'vitDUg', 'vitEMg', 'vitKUg'
+        ])
+        && m.keys().size() <= 26;
+    }
+
+    function isValidFoodLog(data) {
+      return data.keys().hasAll(['ownerId', 'dateKey', 'mealSlot', 'name', 'calories', 'proteinG', 'carbsG', 'fatG', 'recordedAt'])
+        && data.keys().hasOnly(['ownerId', 'dateKey', 'mealSlot', 'name', 'portion', 'grams', 'source', 'sourceCode', 'calories', 'proteinG', 'carbsG', 'fatG', 'nutrients', 'recordedAt'])
+        && isNonEmptyString(data.ownerId, 128)
+        && isDateKey(data.dateKey)
+        && data.mealSlot in ['breakfast', 'lunch', 'dinner', 'snack']
+        && isNonEmptyString(data.name, 100)
+        && (!('portion' in data) || isNonEmptyString(data.portion, 60))
+        && (!('grams' in data) || (data.grams is number && data.grams > 0 && data.grams <= 10000))
+        && (!('source' in data) || isNonEmptyString(data.source, 60))
+        && (!('sourceCode' in data) || isNonEmptyString(data.sourceCode, 40))
+        && data.calories is int && data.calories >= 0 && data.calories <= 10000
+        && data.proteinG is number && data.proteinG >= 0 && data.proteinG <= 500
+        && data.carbsG is number && data.carbsG >= 0 && data.carbsG <= 1000
+        && data.fatG is number && data.fatG >= 0 && data.fatG <= 500
+        && (!('nutrients' in data) || isValidNutrientsMap(data.nutrients))
+        && isIsoString(data.recordedAt);
+    }
+
+    function isValidSavedMeal(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'defaultSlot', 'calories', 'proteinG', 'carbsG', 'fatG', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'defaultSlot', 'portion', 'servingGrams', 'source', 'sourceCode', 'calories', 'proteinG', 'carbsG', 'fatG', 'nutrients', 'ingredients', 'createdAt'])
+        && isNonEmptyString(data.ownerId, 128)
+        && isNonEmptyString(data.name, 100)
+        && data.defaultSlot in ['breakfast', 'lunch', 'dinner', 'snack']
+        && (!('portion' in data) || isNonEmptyString(data.portion, 60))
+        && (!('servingGrams' in data) || (data.servingGrams is number && data.servingGrams > 0 && data.servingGrams <= 10000))
+        && (!('source' in data) || isNonEmptyString(data.source, 60))
+        && (!('sourceCode' in data) || isNonEmptyString(data.sourceCode, 40))
+        && data.calories is int && data.calories >= 0 && data.calories <= 10000
+        && data.proteinG is number && data.proteinG >= 0 && data.proteinG <= 500
+        && data.carbsG is number && data.carbsG >= 0 && data.carbsG <= 1000
+        && data.fatG is number && data.fatG >= 0 && data.fatG <= 500
+        && (!('nutrients' in data) || isValidNutrientsMap(data.nutrients))
+        && (!('ingredients' in data) || (data.ingredients is list && data.ingredients.size() >= 1 && data.ingredients.size() <= 30))
+        && isIsoString(data.createdAt);
+    }
+
+    function isValidWaterLog(data) {
+      return data.keys().hasAll(['ownerId', 'dateKey', 'amountMl', 'recordedAt'])
+        && data.keys().hasOnly(['ownerId', 'dateKey', 'amountMl', 'recordedAt'])
+        && isNonEmptyString(data.ownerId, 128)
+        && isDateKey(data.dateKey)
+        && data.amountMl is int && data.amountMl >= 10 && data.amountMl <= 5000
+        && isIsoString(data.recordedAt);
+    }
+
+    function isValidSleepLog(data) {
+      return data.keys().hasAll(['ownerId', 'dateKey', 'durationMin', 'quality', 'recordedAt'])
+        && data.keys().hasOnly(['ownerId', 'dateKey', 'durationMin', 'quality', 'bedTime', 'wakeTime', 'notes', 'recordedAt'])
+        && isNonEmptyString(data.ownerId, 128)
+        && isDateKey(data.dateKey)
+        && data.durationMin is int && data.durationMin >= 15 && data.durationMin <= 1440
+        && data.quality is int && data.quality >= 1 && data.quality <= 5
+        && (!('bedTime' in data) || isTimeHHMM(data.bedTime))
+        && (!('wakeTime' in data) || isTimeHHMM(data.wakeTime))
+        && (!('notes' in data) || isNonEmptyString(data.notes, 300))
+        && isIsoString(data.recordedAt);
+    }
+
+    function isValidWeightLog(data) {
+      return data.keys().hasAll(['ownerId', 'weightKg', 'recordedAt'])
+        && data.keys().hasOnly(['ownerId', 'weightKg', 'waistCm', 'bodyFatPct', 'recordedAt'])
+        && isNonEmptyString(data.ownerId, 128)
+        && data.weightKg is number && data.weightKg >= 20 && data.weightKg <= 400
+        && (!('waistCm' in data) || (data.waistCm is number && data.waistCm >= 30 && data.waistCm <= 250))
+        && (!('bodyFatPct' in data) || (data.bodyFatPct is number && data.bodyFatPct >= 2 && data.bodyFatPct <= 75))
+        && isIsoString(data.recordedAt);
+    }
+
+    function isValidMoodLog(data) {
+      return data.keys().hasAll(['ownerId', 'dateKey', 'mood', 'energy', 'symptoms', 'recordedAt'])
+        && data.keys().hasOnly(['ownerId', 'dateKey', 'mood', 'energy', 'symptoms', 'notes', 'recordedAt'])
+        && isNonEmptyString(data.ownerId, 128)
+        && isDateKey(data.dateKey)
+        && data.mood is int && data.mood >= 1 && data.mood <= 5
+        && data.energy is int && data.energy >= 1 && data.energy <= 5
+        && isValidSymptoms(data.symptoms)
+        && (!('notes' in data) || isNonEmptyString(data.notes, 300))
+        && isIsoString(data.recordedAt);
+    }
+
+    match /userSettings/{userId} {
+      allow get, delete: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidUserSettings(request.resource.data, userId);
+      allow update: if isOwner(userId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidUserSettings(request.resource.data, userId);
+    }
+
+    match /medItems/{docId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc() && isValidMedItem(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidMedItem(request.resource.data);
+    }
+
+    match /medLogs/{docId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc()
+        && isValidMedLog(request.resource.data)
+        && ownsMedItem(request.resource.data.medItemId);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'medItemId', 'dateKey', 'slot'])
+        && isValidMedLog(request.resource.data);
+    }
+
+    match /bpLogs/{docId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc() && isValidBpLog(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidBpLog(request.resource.data);
+    }
+
+    match /sugarLogs/{docId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc() && isValidSugarLog(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidSugarLog(request.resource.data);
+    }
+
+    match /workoutTemplates/{docId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc() && isValidWorkoutTemplate(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidWorkoutTemplate(request.resource.data);
+    }
+
+    match /workoutLogs/{docId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc()
+        && isValidWorkoutLog(request.resource.data)
+        && hasValidOptionalTemplateRef();
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidWorkoutLog(request.resource.data)
+        && (request.resource.data.get('templateId', null) == resource.data.get('templateId', null) || hasValidOptionalTemplateRef());
+    }
+
+    match /activityLogs/{docId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc() && isValidActivityLog(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidActivityLog(request.resource.data);
+    }
+
+    match /foodLogs/{docId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc() && isValidFoodLog(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidFoodLog(request.resource.data);
+    }
+
+    match /savedMeals/{docId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc() && isValidSavedMeal(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidSavedMeal(request.resource.data);
+    }
+
+    match /waterLogs/{docId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc() && isValidWaterLog(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidWaterLog(request.resource.data);
+    }
+
+    match /sleepLogs/{docId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc() && isValidSleepLog(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidSleepLog(request.resource.data);
+    }
+
+    match /weightLogs/{docId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc() && isValidWeightLog(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidWeightLog(request.resource.data);
+    }
+
+    match /moodLogs/{docId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isCreatingOwnDoc() && isValidMoodLog(request.resource.data);
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidMoodLog(request.resource.data);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

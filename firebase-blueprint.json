@@ -1,0 +1,284 @@
+{
+  "entities": {
+    "UserSettings": {
+      "title": "User Settings",
+      "description": "Per-user preferences, profile height, and daily tracker goals",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "theme": { "type": "string", "enum": ["light", "dark", "system"] },
+        "unitSystem": { "type": "string", "enum": ["metric", "imperial"] },
+        "showBloodSugar": { "type": "boolean" },
+        "stepGoal": { "type": "number" },
+        "calorieGoal": { "type": "number" },
+        "proteinGoalG": { "type": "number" },
+        "carbsGoalG": { "type": "number" },
+        "fatGoalG": { "type": "number" },
+        "waterGoalMl": { "type": "number" },
+        "sleepGoalMin": { "type": "number" },
+        "heightCm": { "type": "number" },
+        "remindersEnabled": { "type": "boolean" },
+        "morningMedTime": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+        "afternoonMedTime": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+        "nightMedTime": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+        "bpReminderTime": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" },
+        "waterReminderTimes": { "type": "array", "items": { "type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$" } },
+        "updatedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "theme", "unitSystem", "showBloodSugar", "stepGoal", "updatedAt"]
+    },
+    "MedItem": {
+      "title": "Medication or Supplement",
+      "description": "Scheduled tablet, medication, or supplement item",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "category": { "type": "string", "enum": ["tablet", "supplement"] },
+        "dosage": { "type": "string", "maxLength": 60 },
+        "slots": { "type": "array", "items": { "type": "string", "enum": ["morning", "afternoon", "night"] } },
+        "timing": { "type": "string", "enum": ["before_food", "after_food", "with_food", "anytime"] },
+        "active": { "type": "boolean" },
+        "stockCount": { "type": "number" },
+        "refillThreshold": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "name", "category", "dosage", "slots", "timing", "active", "createdAt"]
+    },
+    "MedLog": {
+      "title": "Medication Check-In",
+      "description": "Daily taken or skipped log for a medication or supplement slot",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "medItemId": { "type": "string", "maxLength": 128 },
+        "medName": { "type": "string", "maxLength": 100 },
+        "category": { "type": "string", "enum": ["tablet", "supplement"] },
+        "dateKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "slot": { "type": "string", "enum": ["morning", "afternoon", "night"] },
+        "status": { "type": "string", "enum": ["taken", "skipped"] },
+        "loggedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "medItemId", "medName", "category", "dateKey", "slot", "status", "loggedAt"]
+    },
+    "BpLog": {
+      "title": "Blood Pressure Reading",
+      "description": "Systolic, diastolic, and pulse measurement with optional context tags and notes",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "systolic": { "type": "number" },
+        "diastolic": { "type": "number" },
+        "pulse": { "type": "number" },
+        "tags": { "type": "array", "items": { "type": "string", "maxLength": 30 } },
+        "notes": { "type": "string", "maxLength": 200 },
+        "recordedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "systolic", "diastolic", "pulse", "recordedAt"]
+    },
+    "SugarLog": {
+      "title": "Blood Sugar Reading",
+      "description": "Optional blood glucose reading in mg/dL",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "valueMgDl": { "type": "number" },
+        "context": { "type": "string", "enum": ["fasting", "post_meal", "random"] },
+        "recordedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "valueMgDl", "context", "recordedAt"]
+    },
+    "WorkoutTemplate": {
+      "title": "Workout Template",
+      "description": "Reusable workout split template",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "exercises": { "type": "array" },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "name", "exercises", "createdAt"]
+    },
+    "WorkoutLog": {
+      "title": "Workout Session Log",
+      "description": "Completed gym session with exercises, sets, reps, weight, and PRs",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "templateId": { "type": "string", "maxLength": 128 },
+        "durationMin": { "type": "number" },
+        "exercises": { "type": "array" },
+        "totalVolumeKg": { "type": "number" },
+        "recordedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "name", "durationMin", "exercises", "totalVolumeKg", "recordedAt"]
+    },
+    "ActivityLog": {
+      "title": "Manual Steps & Cardio Log",
+      "description": "Manually entered daily steps and optional cardio session",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "dateKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "steps": { "type": "number" },
+        "cardioType": { "type": "string", "maxLength": 50 },
+        "cardioMinutes": { "type": "number" },
+        "distanceKm": { "type": "number" },
+        "recordedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "dateKey", "steps", "cardioMinutes", "recordedAt"]
+    },
+    "FoodLog": {
+      "title": "Food Log Entry",
+      "description": "Logged meal item with calories and macros",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "dateKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "mealSlot": { "type": "string", "enum": ["breakfast", "lunch", "dinner", "snack"] },
+        "name": { "type": "string", "maxLength": 100 },
+        "portion": { "type": "string", "maxLength": 60 },
+        "calories": { "type": "number" },
+        "proteinG": { "type": "number" },
+        "carbsG": { "type": "number" },
+        "fatG": { "type": "number" },
+        "recordedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "dateKey", "mealSlot", "name", "calories", "proteinG", "carbsG", "fatG", "recordedAt"]
+    },
+    "SavedMeal": {
+      "title": "Saved Favorite Meal",
+      "description": "Reusable meal template for 1-tap logging",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "defaultSlot": { "type": "string", "enum": ["breakfast", "lunch", "dinner", "snack"] },
+        "portion": { "type": "string", "maxLength": 60 },
+        "calories": { "type": "number" },
+        "proteinG": { "type": "number" },
+        "carbsG": { "type": "number" },
+        "fatG": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "name", "defaultSlot", "calories", "proteinG", "carbsG", "fatG", "createdAt"]
+    },
+    "WaterLog": {
+      "title": "Water Intake Log",
+      "description": "Hydration log entry stored in milliliters",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "dateKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "amountMl": { "type": "number" },
+        "recordedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "dateKey", "amountMl", "recordedAt"]
+    },
+    "SleepLog": {
+      "title": "Sleep Log",
+      "description": "Daily sleep duration, quality score, and optional sleep window",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "dateKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "durationMin": { "type": "number" },
+        "quality": { "type": "number" },
+        "bedTime": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$" },
+        "wakeTime": { "type": "string", "pattern": "^[0-2][0-9]:[0-5][0-9]$" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "recordedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "dateKey", "durationMin", "quality", "recordedAt"]
+    },
+    "WeightLog": {
+      "title": "Weight & Body Log",
+      "description": "Body weight and optional waist circumference and body fat percentage",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "weightKg": { "type": "number" },
+        "waistCm": { "type": "number" },
+        "bodyFatPct": { "type": "number" },
+        "recordedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "weightKg", "recordedAt"]
+    },
+    "MoodLog": {
+      "title": "Mood & Symptoms Check-In",
+      "description": "Mood rating, energy level, symptoms list, and optional notes",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "dateKey": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "mood": { "type": "number" },
+        "energy": { "type": "number" },
+        "symptoms": { "type": "array", "items": { "type": "string", "maxLength": 40 } },
+        "notes": { "type": "string", "maxLength": 300 },
+        "recordedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["ownerId", "dateKey", "mood", "energy", "symptoms", "recordedAt"]
+    }
+  },
+  "firestore": {
+    "/userSettings/{userId}": {
+      "schema": "UserSettings",
+      "description": "User preferences keyed by user UID"
+    },
+    "/medItems/{docId}": {
+      "schema": "MedItem",
+      "description": "User medications and supplements"
+    },
+    "/medLogs/{docId}": {
+      "schema": "MedLog",
+      "description": "Daily medication and supplement check-in records"
+    },
+    "/bpLogs/{docId}": {
+      "schema": "BpLog",
+      "description": "User blood pressure readings (sys, dia, pulse)"
+    },
+    "/sugarLogs/{docId}": {
+      "schema": "SugarLog",
+      "description": "Optional user blood sugar readings"
+    },
+    "/workoutTemplates/{docId}": {
+      "schema": "WorkoutTemplate",
+      "description": "Reusable workout templates"
+    },
+    "/workoutLogs/{docId}": {
+      "schema": "WorkoutLog",
+      "description": "Logged gym workouts"
+    },
+    "/activityLogs/{docId}": {
+      "schema": "ActivityLog",
+      "description": "Manual daily steps and cardio sessions"
+    },
+    "/foodLogs/{docId}": {
+      "schema": "FoodLog",
+      "description": "User food and macro entries"
+    },
+    "/savedMeals/{docId}": {
+      "schema": "SavedMeal",
+      "description": "User saved favorite meals for 1-tap logging"
+    },
+    "/waterLogs/{docId}": {
+      "schema": "WaterLog",
+      "description": "User daily hydration logs"
+    },
+    "/sleepLogs/{docId}": {
+      "schema": "SleepLog",
+      "description": "User sleep duration and quality logs"
+    },
+    "/weightLogs/{docId}": {
+      "schema": "WeightLog",
+      "description": "User weight and body measurement logs"
+    },
+    "/moodLogs/{docId}": {
+      "schema": "MoodLog",
+      "description": "User mood, energy, and symptoms logs"
+    }
+  }
+}

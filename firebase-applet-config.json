@@ -1,0 +1,11 @@
+{
+  "apiKey": "AIzaSyAK-FQuYiBowPg-x2z5O5QQoh2cJAhFriM",
+  "appId": "1:623431294100:web:f7b9dd6780b9c2c5ca6881",
+  "authDomain": "euphoric-entropy-rtpdm.firebaseapp.com",
+  "messagingSenderId": "623431294100",
+  "projectId": "euphoric-entropy-rtpdm",
+  "projectNumber": "623431294100",
+  "storageBucket": "euphoric-entropy-rtpdm.firebasestorage.app",
+  "version": "2",
+  "firestoreDatabaseId": "pulse-db"
+}

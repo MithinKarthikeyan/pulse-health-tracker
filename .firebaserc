@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "euphoric-entropy-rtpdm",
+    "production": "euphoric-entropy-rtpdm"
+  }
+}

@@ -6,6 +6,12 @@
 
 Pulse is an installable, offline-capable, mobile-first Progressive Web App (PWA) for tracking daily health: medications & supplements, blood pressure & blood sugar, gym workouts & progressive overload, Indian & global nutrition, hydration, sleep, weight/BMI, and mood.
 
+## Preview
+
+<p align="center">
+  <img src="docs/screenshots/signin-mobile.png" alt="Pulse mobile black and green 3D UI" width="280" />
+</p>
+
 ## Architecture
 
 ```mermaid

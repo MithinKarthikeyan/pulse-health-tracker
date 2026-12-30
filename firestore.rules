@@ -137,13 +137,21 @@ service cloud.firestore {
         && (!('isPr' in s) || s.isPr is bool);
     }
 
+    function isValidWkSetAt(list, i) {
+      return list.size() <= i || isValidWorkoutSet(list[i]);
+    }
+
     function isValidWorkoutExercise(ex) {
       return ex is map
         && ex.keys().hasAll(['name', 'sets'])
         && ex.keys().hasOnly(['name', 'sets'])
         && isNonEmptyString(ex.name, 80)
         && ex.sets is list && ex.sets.size() >= 1 && ex.sets.size() <= 15
-        && isValidWorkoutSet(ex.sets[0]);
+        && isValidWkSetAt(ex.sets, 0) && isValidWkSetAt(ex.sets, 1) && isValidWkSetAt(ex.sets, 2)
+        && isValidWkSetAt(ex.sets, 3) && isValidWkSetAt(ex.sets, 4) && isValidWkSetAt(ex.sets, 5)
+        && isValidWkSetAt(ex.sets, 6) && isValidWkSetAt(ex.sets, 7) && isValidWkSetAt(ex.sets, 8)
+        && isValidWkSetAt(ex.sets, 9) && isValidWkSetAt(ex.sets, 10) && isValidWkSetAt(ex.sets, 11)
+        && isValidWkSetAt(ex.sets, 12) && isValidWkSetAt(ex.sets, 13) && isValidWkSetAt(ex.sets, 14);
     }
 
     function isValidWkExAt(list, i) {
@@ -280,6 +288,12 @@ service cloud.firestore {
         && isIsoString(data.recordedAt);
     }
 
+    function isValidNutrientVal(m, key) {
+      return !(key in m)
+        || m[key] == null
+        || (m[key] is number && m[key] >= 0 && m[key] <= 100000);
+    }
+
     function isValidNutrientsMap(m) {
       return m is map
         && m.keys().hasOnly([
@@ -288,7 +302,45 @@ service cloud.firestore {
           'vitAUg', 'vitB1Mg', 'vitB2Mg', 'vitB3Mg', 'vitB5Mg', 'vitB6Mg', 'vitB7Ug',
           'vitB9Ug', 'vitB12Ug', 'vitCMg', 'vitDUg', 'vitEMg', 'vitKUg'
         ])
-        && m.keys().size() <= 26;
+        && m.keys().size() <= 26
+        && isValidNutrientVal(m, 'calories') && isValidNutrientVal(m, 'proteinG')
+        && isValidNutrientVal(m, 'carbsG') && isValidNutrientVal(m, 'fatG')
+        && isValidNutrientVal(m, 'fibreG') && isValidNutrientVal(m, 'sugarG')
+        && isValidNutrientVal(m, 'satFatG') && isValidNutrientVal(m, 'sodiumMg')
+        && isValidNutrientVal(m, 'calciumMg') && isValidNutrientVal(m, 'ironMg')
+        && isValidNutrientVal(m, 'potassiumMg') && isValidNutrientVal(m, 'magnesiumMg')
+        && isValidNutrientVal(m, 'zincMg') && isValidNutrientVal(m, 'vitAUg')
+        && isValidNutrientVal(m, 'vitB1Mg') && isValidNutrientVal(m, 'vitB2Mg')
+        && isValidNutrientVal(m, 'vitB3Mg') && isValidNutrientVal(m, 'vitB5Mg')
+        && isValidNutrientVal(m, 'vitB6Mg') && isValidNutrientVal(m, 'vitB7Ug')
+        && isValidNutrientVal(m, 'vitB9Ug') && isValidNutrientVal(m, 'vitB12Ug')
+        && isValidNutrientVal(m, 'vitCMg') && isValidNutrientVal(m, 'vitDUg')
+        && isValidNutrientVal(m, 'vitEMg') && isValidNutrientVal(m, 'vitKUg');
+    }
+
+    function isValidRecipeIngredient(ing) {
+      return ing is map
+        && ing.keys().hasAll(['name', 'source', 'grams', 'calories', 'proteinG'])
+        && ing.keys().hasOnly(['name', 'source', 'grams', 'calories', 'proteinG'])
+        && isNonEmptyString(ing.name, 100)
+        && isNonEmptyString(ing.source, 60)
+        && ing.grams is number && ing.grams > 0 && ing.grams <= 10000
+        && (ing.calories == null || (ing.calories is number && ing.calories >= 0 && ing.calories <= 10000))
+        && (ing.proteinG == null || (ing.proteinG is number && ing.proteinG >= 0 && ing.proteinG <= 500));
+    }
+
+    function isValidIngAt(list, i) {
+      return list.size() <= i || isValidRecipeIngredient(list[i]);
+    }
+
+    function isValidRecipeIngredients(list) {
+      return list is list && list.size() >= 1 && list.size() <= 30
+        && isValidIngAt(list, 0) && isValidIngAt(list, 1) && isValidIngAt(list, 2) && isValidIngAt(list, 3) && isValidIngAt(list, 4)
+        && isValidIngAt(list, 5) && isValidIngAt(list, 6) && isValidIngAt(list, 7) && isValidIngAt(list, 8) && isValidIngAt(list, 9)
+        && isValidIngAt(list, 10) && isValidIngAt(list, 11) && isValidIngAt(list, 12) && isValidIngAt(list, 13) && isValidIngAt(list, 14)
+        && isValidIngAt(list, 15) && isValidIngAt(list, 16) && isValidIngAt(list, 17) && isValidIngAt(list, 18) && isValidIngAt(list, 19)
+        && isValidIngAt(list, 20) && isValidIngAt(list, 21) && isValidIngAt(list, 22) && isValidIngAt(list, 23) && isValidIngAt(list, 24)
+        && isValidIngAt(list, 25) && isValidIngAt(list, 26) && isValidIngAt(list, 27) && isValidIngAt(list, 28) && isValidIngAt(list, 29);
     }
 
     function isValidFoodLog(data) {
@@ -325,7 +377,7 @@ service cloud.firestore {
         && data.carbsG is number && data.carbsG >= 0 && data.carbsG <= 1000
         && data.fatG is number && data.fatG >= 0 && data.fatG <= 500
         && (!('nutrients' in data) || isValidNutrientsMap(data.nutrients))
-        && (!('ingredients' in data) || (data.ingredients is list && data.ingredients.size() >= 1 && data.ingredients.size() <= 30))
+        && (!('ingredients' in data) || isValidRecipeIngredients(data.ingredients))
         && isIsoString(data.createdAt);
     }
 

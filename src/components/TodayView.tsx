@@ -7,6 +7,7 @@ import {
   Droplets,
   Dumbbell,
   FileText,
+  Flame,
   HeartPulse,
   Pill,
   Scale,
@@ -20,6 +21,7 @@ import {
   getCurrentSlot,
   getLowStockMeds,
   getTodayKey,
+  shiftDateKey,
   SLOT_LABELS,
 } from '../lib/utils';
 import type { AppView, MedSlot } from '../types';
@@ -32,7 +34,7 @@ interface TodayViewProps {
 const WATER_STEP_ML = 250;
 
 export const TodayView: React.FC<TodayViewProps> = ({ onNavigate, onOpenInstall }) => {
-  const { user, settings, medItems, medLogs, setMedSlotStatus, addWaterLog, isStandalone } =
+  const { user, settings, medItems, medLogs, workoutLogs, setMedSlotStatus, addWaterLog, isStandalone } =
     usePulse();
 
   const [error, setError] = useState<string | null>(null);
@@ -49,6 +51,11 @@ export const TodayView: React.FC<TodayViewProps> = ({ onNavigate, onOpenInstall 
 
   const medStats = useMemo(() => computeMedStats(medItems, medLogs), [medItems, medLogs]);
   const lowStockMeds = useMemo(() => getLowStockMeds(medItems), [medItems]);
+  const weekCutoff = useMemo(() => shiftDateKey(todayKey, -6), [todayKey]);
+  const weeklyWorkouts = useMemo(
+    () => workoutLogs.filter((w) => w.recordedAt.slice(0, 10) >= weekCutoff).length,
+    [workoutLogs, weekCutoff]
+  );
 
   const dueMeds = useMemo(() => {
     const order: Record<MedSlot, number> = { morning: 0, afternoon: 1, night: 2 };
@@ -101,9 +108,27 @@ export const TodayView: React.FC<TodayViewProps> = ({ onNavigate, onOpenInstall 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3 pt-1">
-        <h1 className="text-3xl leading-tight font-extrabold tracking-tight text-slate-900 dark:text-white">
-          Hello, {firstName}!
-        </h1>
+        <div>
+          <h1 className="text-3xl leading-tight font-extrabold tracking-tight text-slate-900 dark:text-white">
+            Hello, {firstName}!
+          </h1>
+          {(medStats.streak > 0 || weeklyWorkouts > 0) && (
+            <div className="mt-1 flex items-center gap-2 flex-wrap">
+              {medStats.streak > 0 && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-green-500/15 text-green-600 dark:text-green-400 text-xs font-bold tabular-nums">
+                  <Flame className="w-3.5 h-3.5" />
+                  {medStats.streak}d med streak
+                </span>
+              )}
+              {weeklyWorkouts > 0 && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-200/70 dark:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold tabular-nums">
+                  <Dumbbell className="w-3.5 h-3.5 text-green-500" />
+                  {weeklyWorkouts} workout{weeklyWorkouts === 1 ? '' : 's'} this week
+                </span>
+              )}
+            </div>
+          )}
+        </div>
         {!isStandalone && (
           <button
             type="button"

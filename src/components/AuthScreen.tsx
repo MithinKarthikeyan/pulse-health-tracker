@@ -260,6 +260,15 @@ export const AuthScreen: React.FC = () => {
         <p className="text-[0.6875rem] text-center text-slate-500 dark:text-slate-400 mt-5 px-2">
           Your data is private to your account. We email you a link to verify your address.
         </p>
+
+        <details className="mt-3 glass-card rounded-2xl px-4 py-2.5 text-xs text-slate-600 dark:text-slate-300">
+          <summary className="cursor-pointer font-semibold text-green-600 dark:text-green-400 select-none text-center">
+            Privacy &amp; how your data is stored
+          </summary>
+          <p className="mt-2 text-[0.6875rem] leading-relaxed text-slate-500 dark:text-slate-400">
+            Every health log is stored in Google Cloud Firestore isolated to your verified account ID. Nothing is shared, sold, or sent to third-party AI. You can export all data (CSV/JSON) or permanently delete your account anytime in Settings.
+          </p>
+        </details>
       </div>
     </div>
   );

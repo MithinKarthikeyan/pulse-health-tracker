@@ -276,12 +276,12 @@ const PulseShell: React.FC = () => {
 
   if (authLoading) {
     return (
-      <div className="min-h-dvh flex items-center justify-center bg-[#f4f6f9] dark:bg-[#090d14]">
+      <div className="min-h-dvh flex items-center justify-center">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-rose-400 to-rose-600 flex items-center justify-center animate-pulse">
-            <Activity className="w-6 h-6 text-white" />
+          <div className="w-14 h-14 rounded-full orb-3d float-3d flex items-center justify-center">
+            <Activity className="w-7 h-7 text-slate-950 stroke-[2.5]" />
           </div>
-          <p className="text-xs font-medium text-slate-500">Loading Pulse...</p>
+          <p className="text-xs font-semibold text-green-600 dark:text-green-400">Loading Pulse...</p>
         </div>
       </div>
     );
@@ -337,12 +337,15 @@ const PulseShell: React.FC = () => {
 
           <div className="flex items-center gap-2">
             {!isOnline ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-amber-100/90 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-[0.6875rem] font-semibold">
+              <span
+                title="Changes are saved locally and will sync automatically when you reconnect"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-amber-100/90 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 text-[0.6875rem] font-semibold"
+              >
                 <CloudOff className="w-3 h-3" />
-                Offline
+                Saved offline
               </span>
             ) : hasPendingWrites ? (
-              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-blue-100/90 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 text-[0.6875rem] font-semibold">
+              <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-green-500/15 text-green-700 dark:text-green-300 text-[0.6875rem] font-semibold">
                 <RefreshCw className="w-3 h-3 animate-spin" />
                 Syncing
               </span>
